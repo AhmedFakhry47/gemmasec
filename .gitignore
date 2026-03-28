@@ -2,10 +2,11 @@
 __pycache__/
 *.py[oc]
 build/
+models/
 dist/
 wheels/
 *.egg-info
 *.python-version
-
+.DS_Store
 # Virtual environments
 .venv
