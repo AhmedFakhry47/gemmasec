@@ -199,6 +199,43 @@ def build_prompt(tokenizer, user_command, conversation_history=None):
     return prompt
 
 
+def _sanitize_llm_output(raw: str) -> str:
+    """Clean garbled LLM output and attempt to extract valid JSON.
+
+    Handles common failure modes:
+    • Markdown code fences (```json ... ```)
+    • Non-ASCII garbage / emoji spam
+    • Multiple JSON objects (takes the first)
+    • Trailing text after the closing brace
+    """
+    import re
+
+    text = raw.strip()
+
+    # Strip markdown code fences
+    fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
+    if fence_match:
+        text = fence_match.group(1).strip()
+
+    # Try to extract the first JSON object { ... }
+    brace_start = text.find("{")
+    if brace_start != -1:
+        depth = 0
+        for i in range(brace_start, len(text)):
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    text = text[brace_start : i + 1]
+                    break
+
+    # Remove non-ASCII characters that break JSON parsing
+    text = text.encode("ascii", errors="ignore").decode("ascii")
+
+    return text.strip()
+
+
 def interpret_command(llm, tokenizer, device, user_command, conversation_history=None):
     """Interpret user command through the LLM with separated system/user prompts.
 
@@ -218,10 +255,10 @@ def interpret_command(llm, tokenizer, device, user_command, conversation_history
     with torch.no_grad():
         outputs = llm.generate(
             **inputs,
-            max_new_tokens=256,
-            temperature=0.3,
-            top_p=0.85,
-            repetition_penalty=1.5,
+            max_new_tokens=150,
+            temperature=0.1,
+            top_p=0.9,
+            repetition_penalty=1.15,
             do_sample=True,
             eos_token_id=tokenizer.eos_token_id,
         )
@@ -229,7 +266,7 @@ def interpret_command(llm, tokenizer, device, user_command, conversation_history
     # Decode only the newly generated tokens (exclude prompt tokens)
     generated_ids = outputs[0][inputs["input_ids"].shape[-1] :]
     response = tokenizer.decode(generated_ids, skip_special_tokens=True).strip()
-    return response
+    return _sanitize_llm_output(response)
 
 
 def main():
