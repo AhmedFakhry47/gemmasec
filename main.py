@@ -81,6 +81,32 @@ def _warn_if_small_model(model_id: str) -> None:
         )
 
 
+def _get_device() -> torch.device:
+    """Select the best available accelerator.
+
+    Priority: CUDA (NVIDIA GPU) > MPS (Apple Silicon) > CPU.
+    """
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
+def _dtype_for_device(device: torch.device) -> torch.dtype:
+    """Return the recommended dtype for *device*.
+
+    • CUDA  → bfloat16 (widely supported on Ampere+)
+    • MPS   → float32  (float16 causes inf/nan in softmax during sampling;
+                         bfloat16 is unsupported on MPS altogether)
+    • CPU   → float32  (safest, avoids slow half-precision emulation)
+    """
+    if device.type == "cuda":
+        return torch.bfloat16
+    # MPS and CPU both use float32 for numerical stability
+    return torch.float32
+
+
 # ---------------------------------------------------------------------------
 # System prompt — defines the agent's role and output contract
 # ---------------------------------------------------------------------------
@@ -107,19 +133,30 @@ SYSTEM_PROMPT = (
 
 
 def initialize_llm(model_id: str):
-    """Initialize the LLM model and tokenizer.
+    """Initialize the LLM model and tokenizer with hardware acceleration.
+
+    Automatically selects the best available device (CUDA → MPS → CPU) and
+    loads the model with the appropriate dtype for that device.
 
     Args:
         model_id: HuggingFace model identifier to load.
 
     Returns:
-        tuple: (model, tokenizer)
+        tuple: (model, tokenizer, device)
     """
-    print(f"Loading model '{model_id}' ...")
+    device = _get_device()
+    dtype = _dtype_for_device(device)
+    print(f"Loading model '{model_id}' on {device.type.upper()} (dtype={dtype}) ...")
+
     tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
-    model = AutoModelForCausalLM.from_pretrained(model_id, trust_remote_code=True)
+    model = AutoModelForCausalLM.from_pretrained(
+        model_id,
+        trust_remote_code=True,
+        torch_dtype=dtype,
+    )
+    model.to(device)
     model.eval()
-    return model, tokenizer
+    return model, tokenizer, device
 
 
 def build_prompt(tokenizer, user_command, conversation_history=None):
@@ -162,12 +199,13 @@ def build_prompt(tokenizer, user_command, conversation_history=None):
     return prompt
 
 
-def interpret_command(llm, tokenizer, user_command, conversation_history=None):
+def interpret_command(llm, tokenizer, device, user_command, conversation_history=None):
     """Interpret user command through the LLM with separated system/user prompts.
 
     Args:
         llm: The loaded language model.
         tokenizer: The model tokenizer.
+        device: The torch device the model is running on.
         user_command: The user's natural language input.
         conversation_history: Optional list of prior conversation turns.
 
@@ -175,7 +213,7 @@ def interpret_command(llm, tokenizer, user_command, conversation_history=None):
         str: The raw LLM response text.
     """
     prompt = build_prompt(tokenizer, user_command, conversation_history)
-    inputs = tokenizer(prompt, return_tensors="pt")
+    inputs = tokenizer(prompt, return_tensors="pt").to(device)
 
     with torch.no_grad():
         outputs = llm.generate(
@@ -212,7 +250,7 @@ def main():
     feedback = Feedback()
 
     # Initialize LLM with the resolved model
-    llm, tokenizer = initialize_llm(model_id)
+    llm, tokenizer, device = initialize_llm(model_id)
     print(f"Components initialized (model: {model_id}). Ready for interactive chat.")
 
     conversation_history = []
@@ -236,7 +274,7 @@ def main():
 
         # Interpret command using LLM with proper prompt separation
         llm_response = interpret_command(
-            llm, tokenizer, user_command, conversation_history
+            llm, tokenizer, device, user_command, conversation_history
         )
         logger.log(f"LLM raw response: {llm_response}")
 
