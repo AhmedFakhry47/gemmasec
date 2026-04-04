@@ -9,3 +9,79 @@ dependencies = [
     "torch>=2.11.0",
     "transformers>=5.4.0",
 ]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.9",
+]
+
+# ── Ruff Configuration ──────────────────────────────────────────────
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+exclude = [
+    "venv",
+    ".venv",
+    "__pycache__",
+    ".git",
+    "build",
+    "dist",
+    "*.egg-info",
+]
+
+[tool.ruff.lint]
+select = [
+    "F",      # Pyflakes — detect unused imports, undefined names, etc.
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "I",      # isort — import sorting
+    "N",      # pep8-naming — naming conventions
+    "UP",     # pyupgrade — enforce modern Python syntax
+    "B",      # flake8-bugbear — common bug patterns and design problems
+    "SIM",    # flake8-simplify — suggest simpler code constructs
+    "C4",     # flake8-comprehensions — better list/dict/set comprehensions
+    "RUF",    # Ruff-specific rules
+    "S",      # flake8-bandit — security-oriented checks
+    "T20",    # flake8-print — flag print statements
+    "PTH",    # flake8-use-pathlib — prefer pathlib over os.path
+    "ERA",    # eradicate — detect commented-out code
+    "TCH",    # flake8-type-checking — move type-only imports behind TYPE_CHECKING
+]
+ignore = [
+    "E501",   # line too long — handled by formatter
+    "S603",   # subprocess call with shell=False — we sandbox intentionally
+    "S607",   # partial executable path — acceptable for OS management tool
+    "S101",   # assert usage — acceptable in tests
+    "T201",   # print found — we use print for CLI interaction
+    "B008",   # function call in default argument — sometimes needed
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+    "S101",   # asserts are fine in tests
+    "S106",   # hardcoded passwords in tests are fine
+]
+"scripts/**/*.py" = [
+    "T201",   # print is fine in scripts
+]
+"agents/executor/executor.py" = [
+    "S602",   # intentional shell=True for OS command execution
+]
+"agents/tools/command_runner.py" = [
+    "S602",   # intentional shell=True for sandboxed command execution
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["agents", "APIs", "utils"]
+force-single-line = false
+combine-as-imports = true
+
+[tool.ruff.lint.pep8-naming]
+classmethod-decorators = ["classmethod"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
+docstring-code-format = true
